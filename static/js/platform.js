@@ -150,9 +150,14 @@ function platformOnLoad(handler) {
   if (handler.onKeydownListener) {
     document.addEventListener("keydown", handler.onKeydownListener);
   }
-  if (handler.buttonsToRegister) {
+  var inputDevice = window.tizen && window.tizen.tvinputdevice;
+  if (handler.buttonsToRegister && inputDevice && typeof inputDevice.registerKey === 'function') {
     handler.buttonsToRegister.forEach(function (button) {
-      tizen.tvinputdevice.registerKey(button);
+      try {
+        inputDevice.registerKey(button);
+      } catch (error) {
+        console.warn('Could not register optional TV key', button, error.name);
+      }
     });
   }
 }

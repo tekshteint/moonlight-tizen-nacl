@@ -1,11 +1,7 @@
 function runningOnChrome() {
-  try {
-      if (chrome) {
-          return true;
-      }
-  } catch (e) {}
-
-  return false;
+  var chromeApi = window.chrome;
+  return !!(chromeApi && chromeApi.sockets && chromeApi.sockets.udp &&
+      chromeApi.system && chromeApi.system.network);
 }
 
 function guuid() {
@@ -26,9 +22,11 @@ function uniqueid() {
 function generateRemoteInputKey() {
   var array = new Uint8Array(16);
   window.crypto.getRandomValues(array);
-  return Array.from(array, function(byte) {
-    return ('0' + (byte & 0xFF).toString(16)).slice(-2);
-  }).join('');
+  var key = '';
+  for (var i = 0; i < array.length; i++) {
+    key += ('0' + array[i].toString(16)).slice(-2);
+  }
+  return key;
 }
 
 function generateRemoteInputKeyId() {
@@ -91,7 +89,6 @@ String.prototype.toHex = function() {
 }
 
 function NvHTTP (address, clientUid, userEnteredAddress) {
-  console.log('%c[utils.js, NvHTTP Object]', 'color: gray;', this);
   this.address = address;
   this.ppkstr = null;
   this.paired = false;
@@ -103,7 +100,7 @@ function NvHTTP (address, clientUid, userEnteredAddress) {
   this._consecutivePollFailures = 0;
   this.online = false;
 
-  this.userEnteredAddress = userEnteredAddress; // if the user entered an address, we keep it on hand to try when polling
+  this.userEnteredAddress = userEnteredAddress === undefined ? '' : userEnteredAddress;
   this.serverUid = '';
   this.gfeVersion = '';
   this.supportedDisplayModes = {}; // key: y-resolution:x-resolution, value: array of supported framerates (only ever seen 30 or 60, here)
@@ -113,7 +110,6 @@ function NvHTTP (address, clientUid, userEnteredAddress) {
   this.externalIP = '';
   this._pollCompletionCallbacks = [];
 
-  _self = this;
 };
 
 function _arrayBufferToBase64(buffer) {
@@ -282,8 +278,8 @@ NvHTTP.prototype = {
   },
 
   _parseServerInfo: function(xmlStr) {
-    $xml = this._parseXML(xmlStr);
-    $root = $xml.find('root');
+    var $xml = this._parseXML(xmlStr);
+    var $root = $xml.find('root');
 
     if ($root.attr("status_code") != 200) {
       return false;
@@ -293,8 +289,6 @@ NvHTTP.prototype = {
       // if we received a UID that isn't the one we expected, fail.
       return false;
     }
-
-    console.log('%c[utils.js, _parseServerInfo]', 'color:gray;', 'Parsing server info:', $root);
 
     this.paired = $root.find("PairStatus").text().trim() == 1;
     this.currentGame = parseInt($root.find("currentgame").text().trim(), 10);
@@ -319,10 +313,13 @@ NvHTTP.prototype = {
         var yres = parseInt($(value).find('Height').text());
         var xres = parseInt($(value).find('Width').text());
         var fps = parseInt($(value).find('RefreshRate').text());
+        if (isNaN(yres) || isNaN(xres) || isNaN(fps)) {
+          return;
+        }
         if (!this.supportedDisplayModes[yres + ':' + xres]) {
           this.supportedDisplayModes[yres + ':' + xres] = [];
         }
-        if (!this.supportedDisplayModes[yres + ':' + xres].includes(fps)) {
+        if (this.supportedDisplayModes[yres + ':' + xres].indexOf(fps) === -1) {
           this.supportedDisplayModes[yres + ':' + xres].push(fps);
         }
       }.bind(this));
@@ -334,7 +331,9 @@ NvHTTP.prototype = {
     // GFE 2.8 started keeping currentgame set to the last game played. As a result, it no longer
     // has the semantics that its name would indicate. To contain the effects of this change as much
     // as possible, we'll force the current game to zero if the server isn't in a streaming session.
-    if (!$root.find("state").text().trim().endsWith("_SERVER_BUSY")) {
+    var state = $root.find("state").text().trim();
+    var busySuffix = '_SERVER_BUSY';
+    if (state.slice(-busySuffix.length) !== busySuffix) {
       this.currentGame = 0;
     }
 
@@ -377,8 +376,8 @@ NvHTTP.prototype = {
 
   getAppListWithCacheFlush: function() {
     return sendMessage('openUrl', [this._baseUrlHttps + '/applist?' + this._buildUidStr(), this.ppkstr, false]).then(function(ret) {
-      $xml = this._parseXML(ret);
-      $root = $xml.find("root");
+      var $xml = this._parseXML(ret);
+      var $root = $xml.find("root");
 
       if ($root.attr("status_code") != 200) {
         // TODO: Bubble up an error here
@@ -544,7 +543,7 @@ NvHTTP.prototype = {
       return sendMessage('pair', [this.serverMajorVersion.toString(), this.address, randomNumber]).then(function(ppkstr) {
         this.ppkstr = ppkstr;
         return sendMessage('openUrl', [this._baseUrlHttps + '/pair?uniqueid=' + this.clientUid + '&devicename=roth&updateState=1&phrase=pairchallenge', this.ppkstr, false]).then(function(ret) {
-          $xml = this._parseXML(ret);
+          var $xml = this._parseXML(ret);
           this.paired = $xml.find('paired').html() == "1";
           return this.paired;
         }.bind(this));

@@ -65,6 +65,13 @@ function changeUiModeForNaClLoad() {
   $('#naclSpinner').css('display', 'inline-block');
 }
 
+function showStartupError(message) {
+  console.error(message);
+  $('#naclSpinner').removeClass('mdl-progress__indeterminate');
+  $('#naclSpinner .bar').hide();
+  $('#naclSpinnerMessage').text(message);
+}
+
 function startPollingHosts() {
   for (var hostUID in hosts) {
     beginBackgroundPollingOfHost(hosts[hostUID]);
@@ -186,62 +193,70 @@ function updateBitrateField() {
 }
 
 function moduleDidLoad() {
-  openIndexDB(loadHTTPCertsCb);
+  if (typeof Promise !== 'function') {
+    showStartupError('This TV browser does not support the Promise API required by Moonlight.');
+    return;
+  }
+  openIndexDB(loadHTTPCertsCb, function () {
+    showStartupError('Could not open Moonlight settings storage (IndexedDB).');
+  });
 }
+
 function loadHTTPCertsCb() {
-  console.log('load the HTTP cert and unique ID if we have one.');
+  function startHttp() {
+    sendMessage('httpInit', [pairingCert.cert, pairingCert.privateKey, myUniqueid]).then(function () {
+      getData('hosts', function (previousValue) {
+        var savedHosts = previousValue.hosts || {};
+        Object.keys(savedHosts).forEach(function (hostUID) {
+          var savedHost = savedHosts[hostUID];
+          var revivedHost = new NvHTTP(savedHost.address, myUniqueid, savedHost.userEnteredAddress);
+          revivedHost.serverUid = savedHost.serverUid;
+          revivedHost.externalIP = savedHost.externalIP;
+          revivedHost.hostname = savedHost.hostname;
+          revivedHost.ppkstr = savedHost.ppkstr;
+          addHostToGrid(revivedHost);
+        });
+        restoreUiAfterNaClLoad();
+      }, function () {
+        showStartupError('Could not read Moonlight hosts from settings storage.');
+      });
+    }, function () {
+      showStartupError('Could not initialize the native HTTP client.');
+    });
+  }
+
+  function isPairingCert(cert) {
+    return cert && typeof cert.cert === 'string' && cert.cert.length > 0 &&
+        typeof cert.privateKey === 'string' && cert.privateKey.length > 0;
+  }
+
   getData('cert', function (savedCert) {
-    if (savedCert.cert != null) { // we have a saved cert
+    if (savedCert.cert != null) {
+      if (!isPairingCert(savedCert.cert)) {
+        showStartupError('The saved Moonlight pairing certificate is incomplete.');
+        return;
+      }
       pairingCert = savedCert.cert;
+      startHttp();
+      return;
     }
 
-    getData('uniqueid', function (savedUniqueid) {
-      // See comment on myUniqueid
-      /*if (savedUniqueid.uniqueid != null) { // we have a saved uniqueid
-        myUniqueid = savedUniqueid.uniqueid;
-      } else {
-        myUniqueid = uniqueid();
-        storeData('uniqueid', myUniqueid, null);
-      }*/
-
-      if (!pairingCert) { // we couldn't load a cert. Make one.
-        console.warn('%c[index.js, moduleDidLoad]', 'color: green;', 'Failed to load local cert. Generating new one');
-        sendMessage('makeCert', []).then(function (cert) {
-          storeData('cert', cert, null);
-          pairingCert = cert;
-          console.info('%c[index.js, moduleDidLoad]', 'color: green;', 'Generated new cert:', cert);
-        }, function (failedCert) {
-          console.error('%c[index.js, moduleDidLoad]', 'color: green;', 'Failed to generate new cert! Returned error was: \n', failedCert);
-        }).then(function (ret) {
-          sendMessage('httpInit', [pairingCert.cert, pairingCert.privateKey, myUniqueid]).then(function (ret) {
-            restoreUiAfterNaClLoad();
-          }, function (failedInit) {
-            console.error('%c[index.js, moduleDidLoad]', 'color: green;', 'Failed httpInit! Returned error was: ', failedInit);
-          });
-        });
-      } else {
-        sendMessage('httpInit', [pairingCert.cert, pairingCert.privateKey, myUniqueid]).then(function (ret) {
-          restoreUiAfterNaClLoad();
-        }, function (failedInit) {
-          console.error('%c[index.js, moduleDidLoad]', 'color: green;', 'Failed httpInit! Returned error was: ', failedInit);
-        });
+    sendMessage('makeCert', []).then(function (cert) {
+      if (!isPairingCert(cert)) {
+        showStartupError('The native module did not return a pairing certificate and key.');
+        return;
       }
-
-      // load previously connected hosts, which have been killed into an object, and revive them back into a class
-      getData('hosts', function (previousValue) {
-        hosts = previousValue.hosts != null ? previousValue.hosts : {};
-        for (var hostUID in hosts) { // programmatically add each new host.
-          var revivedHost = new NvHTTP(hosts[hostUID].address, myUniqueid, hosts[hostUID].userEnteredAddress);
-          revivedHost.serverUid = hosts[hostUID].serverUid;
-          revivedHost.externalIP = hosts[hostUID].externalIP;
-          revivedHost.hostname = hosts[hostUID].hostname;
-          revivedHost.ppkstr = hosts[hostUID].ppkstr;
-          addHostToGrid(revivedHost);
-        }
-        startPollingHosts();
-        console.log('%c[index.js]', 'color: green;', 'Loaded previously connected hosts');
+      storeData('cert', cert, function () {
+        pairingCert = cert;
+        startHttp();
+      }, function () {
+        showStartupError('Could not save the Moonlight pairing certificate.');
       });
+    }, function () {
+      showStartupError('Could not generate a pairing certificate.');
     });
+  }, function () {
+    showStartupError('Could not read the Moonlight pairing certificate.');
   });
 }
 
@@ -285,7 +300,6 @@ function pairTo(nvhttpHost, onSuccess, onFailure) {
       Navigation.pop();
     });
 
-    console.log('%c[index.js]', 'color: green;', 'Sending pairing request to ' + nvhttpHost.hostname + ' with PIN: ' + randomNumber);
     nvhttpHost.pair(randomNumber).then(function () {
       snackbarLog('Pairing successful');
       pairingDialog.close();
@@ -694,8 +708,8 @@ function startGame(host, appID) {
         return host.resumeApp(
           rikey, rikeyid, 0x030002 // Surround channel mask << 16 | Surround channel count
         ).then(function (launchResult) {
-          $xml = $($.parseXML(launchResult.toString()));
-          $root = $xml.find('root');
+          var $xml = $($.parseXML(launchResult.toString()));
+          var $root = $xml.find('root');
 
           if ($root.attr('status_code') != 200) {
             snackbarLog('Error ' + $root.attr('status_code') + ': ' + $root.attr('status_message'));
@@ -724,8 +738,8 @@ function startGame(host, appID) {
         0x030002, // Surround channel mask << 16 | Surround channel count
         gamepadMask
       ).then(function (launchResult) {
-        $xml = $($.parseXML(launchResult.toString()));
-        $root = $xml.find('root');
+        var $xml = $($.parseXML(launchResult.toString()));
+        var $root = $xml.find('root');
 
         var status_code = $root.attr('status_code')
         if (status_code != 200) {
@@ -852,7 +866,6 @@ function stopGame(host, callbackFunction) {
   });
 }
 
-var indexedDB = null;
 var dbVersion = 1.0;
 var db = null;
 var dbName = 'GameStreamingDB';
@@ -866,34 +879,42 @@ function createObjectStore(dataBase) {
   }
 }
 
-function openIndexDB(callback) {
+function openIndexDB(callback, onError) {
   if (db) {
-    // Database already opened
     callback();
     return;
   }
 
-  console.log('Opening IndexDB');
-
-  if (!indexedDB) {
-    indexedDB = self.indexedDB;
+  var request;
+  try {
+    var indexedDbFactory = window.indexedDB;
+    if (indexedDbFactory) {
+      request = indexedDbFactory.open(dbName, dbVersion);
+    }
+  } catch (error) {
+    console.error('Could not open IndexedDB:', error.name);
+  }
+  if (!request) {
+    onError();
+    return;
   }
 
-  // Create/open database
-  var request = indexedDB.open(dbName, dbVersion);
+  var failed = false;
+  function failOpen() {
+    if (!failed) {
+      failed = true;
+      onError();
+    }
+  }
+  request.onerror = failOpen;
+  request.onblocked = failOpen;
 
-  request.onerror = function(event) {
-    console.error('Error creating/accessing IndexedDB database', event);
-  };
-
-  request.onsuccess = function(event) {
-    console.log('Success creating/accessing IndexedDB database');
+  request.onsuccess = function() {
+    if (failed) {
+      request.result.close();
+      return;
+    }
     db = request.result;
-
-    db.onerror = function(event) {
-      console.error('Error creating/accessing IndexedDB database', event);
-    };
-
     callback();
   };
 
@@ -908,72 +929,59 @@ function callCb(key, value, callbackFunction) {
   callbackFunction(obj);
 }
 
-function getData(key, callbackFunction) {
-  var cb = function() {
+function getData(key, callbackFunction, onError) {
+  function failRead() {
+    console.error('Could not read IndexedDB key: ' + key);
+    if (onError) {
+      onError();
+    } else {
+      callCb(key, null, callbackFunction);
+    }
+  }
+
+  openIndexDB(function () {
+    var readRequest;
     try {
       var transaction = db.transaction(storeName, 'readonly');
-      var readRequest = transaction.objectStore(storeName).get(key);
-
-      // Retrieve the data that was stored
-      readRequest.onsuccess = function(event) {
-        console.log('Read data from the DB key: ' +
-                    key + ' value: '+ readRequest.result);
-        var value = null;
-        if (readRequest.result) {
-          value = JSON.parse(readRequest.result);
-        }
-
-        callCb(key, value, callbackFunction);
-      };
-
-      transaction.onerror = function(e) {
-        console.error('Error reading data at key: "' + key +
-                      '" from IndexDB: ' + e);
-        callCb(key, value, callbackFunction);
-      };
-    } catch (e) {
-      console.log('getData: caught exception while reading key:' + key);
-      console.error(e);
-
-      callCb(key, value, callbackFunction);
+      readRequest = transaction.objectStore(storeName).get(key);
+    } catch (error) {
+      failRead();
+      return;
     }
-  };
 
-  if (db) {
-    cb();
-  } else {
-    openIndexDB(cb);
-  }
+    transaction.onabort = failRead;
+    transaction.oncomplete = function () {
+      var value;
+      try {
+        value = readRequest.result ? JSON.parse(readRequest.result) : null;
+      } catch (error) {
+        failRead();
+        return;
+      }
+      callCb(key, value, callbackFunction);
+    };
+  }, failRead);
 }
 
-function storeData(key, data, callbackFunction) {
-  var cb = function () {
-    try {
-      var transaction = db.transaction(storeName, 'readwrite'); //open a transaction to the database
-      var put = transaction.objectStore(storeName).put(
-        JSON.stringify(data), key);
-
-      transaction.oncomplete = function (e) {
-        console.log('Data at key: ' + key + ' stored as: ' + JSON.stringify(data));
-        if (callbackFunction) {
-          callbackFunction();
-        }
-      };
-
-      transaction.onerror = function (e) {
-        console.error('Error storing data in IndexDB: ' + e);
-      };
-    } catch (e) {
-      console.log('storeData: caught exception while storing key:' + key);
-      console.error(e);
+function storeData(key, data, callbackFunction, onError) {
+  function failWrite() {
+    console.error('Could not write IndexedDB key: ' + key);
+    if (onError) {
+      onError();
     }
-  };
-
-  if (db) {
-    cb();
-  } else {
-    openIndexDB(cb);
   }
+
+  openIndexDB(function () {
+    try {
+      var transaction = db.transaction(storeName, 'readwrite');
+      transaction.objectStore(storeName).put(JSON.stringify(data), key);
+    } catch (error) {
+      failWrite();
+      return;
+    }
+    transaction.onabort = failWrite;
+    transaction.oncomplete = callbackFunction;
+  }, failWrite);
 }
 
 function saveResolution() {

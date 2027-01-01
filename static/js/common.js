@@ -175,7 +175,11 @@ var common = (function() {
    * This event listener is registered in attachDefaultListeners above.
    */
   function moduleDidLoad() {
-    common.naclModule = document.getElementById('nacl_module');
+    var moduleEl = document.getElementById('nacl_module');
+    if (!moduleEl || common.naclModule === moduleEl) {
+      return;
+    }
+    common.naclModule = moduleEl;
     updateStatus('RUNNING');
 
     if (typeof window.moduleDidLoad !== 'undefined') {

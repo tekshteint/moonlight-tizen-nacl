@@ -58,7 +58,7 @@ ListView.prototype.current = function() {
 }
 
 function navigateGameCards(offset) { //helper function for Apps view
-  var gameCards = Array.from(document.getElementById('game-grid').children);
+  var gameCards = Array.prototype.slice.call(document.getElementById('game-grid').children);
   var currentIndex = gameCards.indexOf(gameCard);
   var newIndex = currentIndex + offset;
 
@@ -210,7 +210,7 @@ var Views = {
   Apps: {
     view: new ListView(function () { return document.getElementById('game-grid').children }),
     up: function () {
-      var gameCards = Array.from(document.getElementById('game-grid').children);
+      var gameCards = Array.prototype.slice.call(document.getElementById('game-grid').children);
       var currentIndex = gameCards.indexOf(gameCard);
       var cardsPerRow = Math.min(6, gameCards.length);
 
@@ -221,7 +221,7 @@ var Views = {
       }
     },
     down: function () {
-      var gameCards = Array.from(document.getElementById('game-grid').children);
+      var gameCards = Array.prototype.slice.call(document.getElementById('game-grid').children);
       var currentIndex = gameCards.indexOf(gameCard);
       var cardsPerRow = Math.min(6, gameCards.length);
 
