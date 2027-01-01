@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE_SIZE = 1_844_058
 BASE_SHA256 = "3d436691ab2e4b585b73fb1cae1da1ef6053f870e2181460a1d8d84f937c92a7"
 BASE_VERSION = "0.9.2"
-TEST_VERSION = "0.9.3"
+TEST_VERSION = "0.9.4"
 OUTPUT = ROOT / "dist" / f"MoonlightNaCl-{TEST_VERSION}-tizen3-unsigned.wgt"
 FRONTEND = {
     f"static/js/{name}.js"
@@ -127,6 +127,7 @@ def build(base):
     if payload["config.xml"].count(old_version) != 1:
         raise ValueError("Cannot locate the widget version attribute")
     payload["config.xml"] = payload["config.xml"].replace(old_version, new_version, 1)
+    payload["index.html"] = (ROOT / "index.html").read_bytes().replace(b"\r\n", b"\n")
 
     with tempfile.TemporaryDirectory(prefix="moonlight-tizen3-") as temporary:
         staging = Path(temporary)

@@ -9,7 +9,7 @@
 | Original WGT | 1,844,058 bytes, SHA-256 `3d436691ab2e4b585b73fb1cae1da1ef6053f870e2181460a1d8d84f937c92a7` |
 | ARM executable | SHA-256 `57bec09f634ada2bff514762dec5a55a3f79b2c349591b607882046d09c3c254` |
 | ARM manifest | SHA-256 `0ede848865c5b8e2804b67f14de5f8286cd9bd7ade683957bf7ff53d0e38868b` |
-| Private test identity | `ChqHQExU28.MoonlightNaCl`, `0.9.3`, `tv-samsung`, required Tizen `3.0` |
+| Private test identity | `ChqHQExU28.MoonlightNaCl`, `0.9.4`, `tv-samsung`, required Tizen `3.0` |
 
 The supplied WGT matches the [upstream release asset](https://github.com/OneLiberty/moonlight-tizen-nacl/releases/tag/0.0.1)
 by size and SHA-256. Its frontend, widget manifest and ARM manifest match the
@@ -22,7 +22,7 @@ remain in that revision. The branch sets its source widget version to `0.0.1`.
 The binary's exact source and build provenance is still unverified.
 
 Use the commands in the [README](../README.md). The packer accepts the original
-WGT by exact SHA-256, stages it locally, replaces seven frontend scripts, removes
+WGT by exact SHA-256, stages it locally, replaces the app HTML and seven frontend scripts, removes
 old signatures and Finder metadata, then changes the manifest version. Checks
 cover classic script order and ES5 parseability (including vendor and mDNS
 scripts), ZIP integrity, widget identity, both native hashes, and byte
@@ -116,9 +116,29 @@ addresses, identifiers, PINs, certificates, keys and tokens.
 | --- | --- |
 | Frontend syntax and mocked startup/interaction | PASS |
 | Private archive and native payload checks | PASS |
-| TV install, parser, remote and keyboard/mouse | NOT TESTED |
-| Sunshine pairing, persistence and streaming | NOT TESTED |
+| TV clean install and frontend startup | PASS on private 0.9.3 and 0.9.4 (user reported) |
+| TV parser diagnostics and input coverage | NOT TESTED |
+| Sunshine PIN pairing and first stream | PASS on private 0.9.3 and 0.9.4 (user reported) |
+| Pairing persistence, stream exit and playback stability | NOT TESTED |
 | DualShock 4 forwarding and newer Tizen regression | NOT TESTED |
+| Match TV display on launch | PASS on private 0.9.4. Sunshine logs confirmed a 1920×1080 capture at 60 fps. |
+| Match TV display on resume | NOT TESTED separately on hardware |
+
+## Match TV display acceptance
+
+The [0.9.4 release notes](releases/0.9.4.md) record the tested versions and host
+log results.
+
+1. Upgrade to private `0.9.4` and record the target shown when selecting
+   **Match TV display**. Compare it with the TV's expected resolution.
+2. Enable Sunshine's automatic Windows display resolution configuration
+   following the [README](../README.md#match-the-tv-display). Start with no
+   other clients streaming. Launch Desktop or a game and verify the captured
+   Windows display switches to the same mode shown on the TV. Check that
+   circles and text retain their proportions and the stream fills the TV.
+3. Disconnect, confirm the original 32:9 mode returns if configured to
+   revert on disconnect, then resume the existing app. Verify that Sunshine
+   reapplies the TV mode. Select a fixed preset and confirm it still streams.
 
 ## Public release gate
 

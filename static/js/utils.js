@@ -503,13 +503,15 @@ NvHTTP.prototype = {
     ]);
   },
 
-  resumeApp: function(rikey, rikeyid, surroundAudioInfo) {
+  resumeApp: function(rikey, rikeyid, surroundAudioInfo, displayMode) {
+    // Sunshine applies the requested display mode on resume when optimization is enabled.
+    var displayOptions = displayMode ? '&mode=' + displayMode + '&sops=1' : '';
     return sendMessage('openUrl', [
       this._baseUrlHttps +
       '/resume?' + this._buildUidStr() +
       '&rikey=' + rikey +
       '&rikeyid=' + rikeyid +
-      '&surroundAudioInfo=' + surroundAudioInfo,
+      '&surroundAudioInfo=' + surroundAudioInfo + displayOptions,
       this.ppkstr,
       false
     ]);

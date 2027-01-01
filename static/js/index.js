@@ -4,6 +4,8 @@ var pairingCert;
 var myUniqueid = '0123456789ABCDEF'; // Use the same UID as other Moonlight clients to allow them to quit each other's games
 var api; // `api` should only be set if we're in a host-specific screen. on the initial screen it should always be null.
 var isInGame = false; // flag indicating whether the game stream started
+var tvDisplayResolution;
+var activeStreamSize;
 
 // Called by the common.js module.
 function attachListeners() {
@@ -689,9 +691,13 @@ function startGame(host, appID) {
       }
 
       var frameRate = $('#selectFramerate').data('value').toString();
-      var optimize = $("#optimizeGamesSwitch").parent().hasClass('is-checked') ? 1 : 0;
-      var streamWidth = $('#selectResolution').data('value').split(':')[0];
-      var streamHeight = $('#selectResolution').data('value').split(':')[1];
+      var resolution = $('#selectResolution').data('value');
+      var matchTv = resolution === 'match-tv';
+      var optimize = matchTv || $("#optimizeGamesSwitch").parent().hasClass('is-checked');
+      var streamSize = resolveStreamResolution(resolution).split(':');
+      var streamWidth = streamSize[0];
+      var streamHeight = streamSize[1];
+      var streamMode = streamSize.join('x') + 'x' + frameRate;
       // we told the user it was in Mbps. We're dirty liars and use Kbps behind their back.
       var bitrate = parseInt($("#bitrateSlider").val()) * 1000;
       var mouse_lock_enabled = $("#mouseLockEnabledSwitch").parent().hasClass('is-checked') ? "1" : "0";
@@ -702,11 +708,12 @@ function startGame(host, appID) {
       var gamepadMask = getConnectedGamepadMask();
 
       $('#loadingMessage').text('Starting ' + appToStart.title + '...');
-      playGameMode();
+      playGameMode(streamSize);
 
       if (host.currentGame == appID) { // if user wants to launch the already-running app, then we resume it.
         return host.resumeApp(
-          rikey, rikeyid, 0x030002 // Surround channel mask << 16 | Surround channel count
+          rikey, rikeyid, 0x030002, // Surround channel mask << 16 | Surround channel count
+          matchTv ? streamMode : null
         ).then(function (launchResult) {
           var $xml = $($.parseXML(launchResult.toString()));
           var $root = $xml.find('root');
@@ -731,8 +738,8 @@ function startGame(host, appID) {
       var remote_audio_enabled = $("#remoteAudioEnabledSwitch").parent().hasClass('is-checked') ? 1 : 0;
 
       host.launchApp(appID,
-        streamWidth + "x" + streamHeight + "x" + frameRate,
-        optimize, // DON'T Allow GFE (0) to optimize game settings, or ALLOW (1) to optimize game settings
+        streamMode,
+        optimize ? 1 : 0,
         rikey, rikeyid,
         remote_audio_enabled, // Play audio locally too?
         0x030002, // Surround channel mask << 16 | Surround channel count
@@ -769,9 +776,10 @@ function startGame(host, appID) {
   });
 }
 
-function playGameMode() {
+function playGameMode(streamSize) {
   console.log('%c[index.js, playGameMode]', 'color:green;', 'Entering play game mode');
   isInGame = true;
+  activeStreamSize = streamSize;
 
   $("#main-navigation").hide();
   $("#main-content").children().not("#listener, #loadingSpinner").hide();
@@ -788,8 +796,12 @@ function playGameMode() {
 
 // Maximize the size of the nacl module by scaling and resizing appropriately
 function fullscreenNaclModule() {
-  var streamWidth = $('#selectResolution').data('value').split(':')[0];
-  var streamHeight = $('#selectResolution').data('value').split(':')[1];
+  var module = $("#nacl_module")[0];
+  if (!isInGame || !module) {
+    return;
+  }
+  var streamWidth = activeStreamSize[0];
+  var streamHeight = activeStreamSize[1];
   var screenWidth = window.innerWidth;
   var screenHeight = window.innerHeight;
 
@@ -798,7 +810,6 @@ function fullscreenNaclModule() {
 
   var zoom = Math.min(xRatio, yRatio);
 
-  var module = $("#nacl_module")[0];
   module.width = zoom * streamWidth;
   module.height = zoom * streamHeight;
   module.style.marginTop = ((screenHeight - module.height) / 2) + "px";
@@ -984,9 +995,58 @@ function storeData(key, data, callbackFunction, onError) {
   }, failWrite);
 }
 
+function usableDisplayResolution(width, height) {
+  // Video dimensions must be even and within the range of the client presets.
+  if (typeof width === 'number' && typeof height === 'number' &&
+      width >= height && width >= 640 && width <= 3840 && height >= 360 && height <= 2160 &&
+      width % 2 === 0 && height % 2 === 0) {
+    return width + ':' + height;
+  }
+  return null;
+}
+
+function resolveStreamResolution(selection) {
+  if (selection !== 'match-tv') {
+    return selection;
+  }
+  return tvDisplayResolution || usableDisplayResolution(window.screen.width, window.screen.height) || '1280:720';
+}
+
+function showTvResolution() {
+  if ($('#selectResolution').data('value') === 'match-tv') {
+    $('#selectResolution').text('TV ' + resolveStreamResolution('match-tv').replace(':', '×'));
+  }
+}
+
+function detectTvResolution() {
+  var systemInfo = window.tizen && window.tizen.systeminfo;
+  if (!systemInfo || typeof systemInfo.getPropertyValue !== 'function') {
+    return;
+  }
+  try {
+    systemInfo.getPropertyValue('DISPLAY', function (display) {
+      if (display) {
+        tvDisplayResolution = usableDisplayResolution(display.resolutionWidth, display.resolutionHeight);
+        showTvResolution();
+      }
+    }, function () {
+      // Continue using the browser's Screen API if this TV rejects the query.
+    });
+  } catch (error) {
+    // Some firmware throws synchronously for unsupported properties.
+    console.warn('TV display information unavailable. Using screen resolution.');
+  }
+}
+
+function setResolution(option) {
+  $('#selectResolution').text(option.text()).data('value', option.data('value'));
+  showTvResolution();
+}
+
 function saveResolution() {
-  var chosenResolution = $(this).data('value');
-  $('#selectResolution').text($(this).text()).data('value', chosenResolution);
+  var option = $(this);
+  setResolution(option);
+  var chosenResolution = option.data('value');
   storeData('resolution', chosenResolution, null);
   updateDefaultBitrate();
   Navigation.pop();
@@ -1044,35 +1104,36 @@ function saveMouseLock() {
 }
 
 function updateDefaultBitrate() {
-  var res = $('#selectResolution').data('value');
+  var res = resolveStreamResolution($('#selectResolution').data('value'));
+  var height = Number(res.split(':')[1]);
   var frameRate = $('#selectFramerate').data('value').toString();
 
   // These quality presets include video resolution like 480p, 720p, 1080p, 1440p, 2160p (4K) and video frame rate like 30 FPS and 60 FPS
-  if (res === "858:480") {
+  if (height <= 480) {
     if (frameRate === "30") { // 480p, 30 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('2');
     } else { // 480p, 60 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('4');
     }
-  } else if (res === "1280:720") {
+  } else if (height <= 720) {
     if (frameRate === "30") { // 720p, 30 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('5');
     } else { // 720p, 60 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('10');
     }
-  } else if (res === "1920:1080") {
+  } else if (height <= 1080) {
     if (frameRate === "30") { // 1080p, 30 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('10');
     } else { // 1080p, 60 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('20');
     }
-  } else if (res === "2560:1440") {
+  } else if (height <= 1440) {
     if (frameRate === "30") { // 1440p, 30 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('20');
     } else { // 1440p, 60 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('40');
     }
-  } else if (res === "3840:2160") {
+  } else if (height <= 2160) {
     if (frameRate === "30") { // 2160p (4K), 30 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('40');
     } else { // 2160p (4K), 60 FPS
@@ -1115,12 +1176,13 @@ function onWindowLoad() {
   console.log('%c[index.js]', 'color: green;', 'Moonlight\'s main window loaded');
   // don't show the game selection div
   $('#gameSelection').css('display', 'none');
+  detectTvResolution();
   console.log('load stored resolution prefs');
   getData('resolution', function (previousValue) {
     if (previousValue.resolution != null) {
       $('.resolutionMenu li').each(function () {
         if ($(this).data('value') === previousValue.resolution) {
-          $('#selectResolution').text($(this).text()).data('value', previousValue.resolution);
+          setResolution($(this));
         }
       });
     }

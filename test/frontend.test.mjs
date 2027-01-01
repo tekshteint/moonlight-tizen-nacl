@@ -14,7 +14,7 @@ after(() => rmSync(stage, { recursive: true }));
 buildFrontend(stage);
 const html = readFileSync(join(stage, 'index.html'), 'utf8');
 
-async function openApp(t, { indexedDB = new IDBFactory(), failRpc } = {}) {
+async function openApp(t, { indexedDB = new IDBFactory(), failRpc, display, screen } = {}) {
   const browserErrors = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', error => browserErrors.push(error));
@@ -38,6 +38,24 @@ async function openApp(t, { indexedDB = new IDBFactory(), failRpc } = {}) {
       }
     }
   };
+  if (display) {
+    window.tizen.systeminfo = {
+      getPropertyValue(property, success, failure) {
+        assert.equal(property, 'DISPLAY');
+        if (display instanceof Error) {
+          failure(display);
+        } else {
+          success(display);
+        }
+      }
+    };
+  }
+  if (screen) {
+    Object.defineProperties(window.screen, {
+      width: { value: screen[0] },
+      height: { value: screen[1] }
+    });
+  }
   window.chrome = {}; // A browser can expose chrome without packaged-app sockets.
 
   for (const script of window.document.scripts) {
@@ -197,4 +215,74 @@ test('host XML and typed-array input keys work without newer collection and stri
   assert.deepEqual(Array.from(host.supportedDisplayModes['720:1280']), [60]);
   assert(host._parseServerInfo(serverInfo('SUNSHINE_SERVER_FREE')));
   assert.equal(host.currentGame, 0);
+});
+
+test('Match TV sends one detected size to Sunshine and NaCl on launch and resume', async t => {
+  const { window } = await openApp(t, {
+    display: { resolutionWidth: 1920, resolutionHeight: 1080 },
+    screen: [1280, 720]
+  });
+  const { document } = window;
+  await waitFor(() => document.querySelector('#naclSpinner').style.display === 'none',
+    'startup should finish');
+  const setting = document.querySelector('#selectResolution');
+  assert.equal(setting.textContent.trim(), '720p', 'existing default should remain opt-in');
+  document.querySelector('#optimizeGamesBtn').MaterialIconToggle.uncheck();
+  document.querySelector('[data-value="match-tv"]').click();
+  assert.equal(setting.textContent, 'TV 1920×1080');
+  assert.equal(document.querySelector('#bitrateSlider').value, '20');
+
+  const host = new window.NvHTTP('host.example.invalid', 'test-client');
+  host._baseUrlHttps = 'https://host.example.invalid:47984'; // Established by host polling.
+  host.paired = true;
+  host.refreshServerInfo = () => window.Promise.resolve();
+  host.getAppById = () => window.Promise.resolve({ title: 'Test application' });
+  const urls = [];
+  const starts = [];
+  window.sendMessage = (method, args) => {
+    if (method === 'openUrl') {
+      urls.push(new URL(args[0]));
+      return window.Promise.resolve('<root status_code="200"><sessionUrl0>rtsp://host.example.invalid</sessionUrl0></root>');
+    }
+    assert.equal(method, 'startRequest');
+    starts.push(Array.from(args.slice(1, 4)));
+    return window.Promise.resolve();
+  };
+
+  window.startGame(host, 12);
+  await waitFor(() => starts.length === 1, 'launch should start the native stream');
+  host.currentGame = 12;
+  window.startGame(host, 12);
+  await waitFor(() => starts.length === 2, 'resume should start the native stream');
+  assert.deepEqual(urls.map(url => url.pathname), ['/launch', '/resume']);
+  for (const url of urls) {
+    assert.equal(url.searchParams.get('mode'), '1920x1080x60');
+    assert.equal(url.searchParams.get('sops'), '1');
+  }
+  assert.deepEqual(starts, [['1920', '1080', '60'], ['1920', '1080', '60']]);
+  assert.equal(String(document.querySelector('#nacl_module').width), '1024');
+  assert.equal(String(document.querySelector('#nacl_module').height), '576');
+
+  document.querySelector('.resolutionMenu li[data-value="1280:720"]').click();
+  assert.equal(setting.textContent, '720p');
+  window.startGame(host, 12);
+  await waitFor(() => starts.length === 3, 'manual resume should remain available');
+  assert.equal(urls[2].searchParams.get('mode'), null);
+  assert.equal(urls[2].searchParams.get('sops'), null);
+  assert.deepEqual(starts[2], ['1280', '720', '60']);
+});
+
+test('saved Match TV choice falls back to browser display and resolves again on relaunch', async t => {
+  const indexedDB = new IDBFactory();
+  const first = await openApp(t, { indexedDB, display: new Error('Not supported'), screen: [1366, 768] });
+  await waitFor(() => first.window.document.querySelector('#naclSpinner').style.display === 'none',
+    'startup should finish');
+  first.window.document.querySelector('[data-value="match-tv"]').click();
+  assert.equal(first.window.document.querySelector('#selectResolution').textContent, 'TV 1366×768');
+  const saved = await new Promise(resolve => first.window.getData('resolution', resolve));
+  assert.equal(saved.resolution, 'match-tv');
+
+  const second = await openApp(t, { indexedDB, screen: [0, 0] });
+  const label = second.window.document.querySelector('#selectResolution');
+  await waitFor(() => label.textContent === 'TV 1280×720', 'saved automatic mode should load with a safe fallback');
 });
