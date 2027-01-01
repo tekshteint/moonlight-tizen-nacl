@@ -93,22 +93,18 @@ var Controller = (function() {
 function remoteControllerHandler(e) {
   var keyCode = e.keyCode;
 
-  // Prevent the default behavior for specific keys
-  switch (keyCode) {
-      case tvKey.KEY_UP:
-      case tvKey.KEY_DOWN:
-      case tvKey.KEY_LEFT:
-      case tvKey.KEY_RIGHT:
-      case tvKey.KEY_ENTER:
-      case tvKey.KEY_REMOTE_ENTER:
-      case tvKey.KEY_RETURN:
-      case tvKey.KEY_VOLUME_UP:
-      case tvKey.KEY_VOLUME_DOWN:
-      case tvKey.KEY_VOLUME_MUTE:
-          e.preventDefault();
-          break;
-      default:
-          // For other keys, do not prevent the default behavior
+  if (keyCode === tvKey.KEY_RED && isInGame) {
+    sendMessage('stopRequest');
+    return;
+  }
+  if (e.defaultPrevented || isInGame) {
+    return;
+  }
+  // Leave caret movement, text entry, and IME activation to the input.
+  if (e.target && e.target.id === 'dialogInputHost' &&
+      (keyCode === tvKey.KEY_LEFT || keyCode === tvKey.KEY_RIGHT ||
+      keyCode === tvKey.KEY_ENTER || keyCode === tvKey.KEY_REMOTE_ENTER)) {
+    return;
   }
 
   switch (keyCode) {
@@ -131,20 +127,15 @@ function remoteControllerHandler(e) {
       case tvKey.KEY_RETURN:
           Navigation.back();
           break;
-      case tvKey.KEY_VOLUME_UP:
-          tizen.tvaudiocontrol.setVolumeUp();
-          break;
-      case tvKey.KEY_VOLUME_DOWN:
-          tizen.tvaudiocontrol.setVolumeDown();
-          break;
-      case tvKey.KEY_VOLUME_MUTE:
-          tizen.tvaudiocontrol.setMute();
-          break;
       case tvKey.KEY_RED:
           sendMessage('stopRequest');
           break;
       case tvKey.KEY_GREEN:
           Navigation.startBtn();
           break;
+      default:
+          // The TV handles volume and mute without app registration.
+          return;
   }
+  e.preventDefault();
 }

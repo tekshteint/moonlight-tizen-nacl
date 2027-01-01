@@ -1,0 +1,8 @@
+.git
+.vscode
+node_modules
+dist
+tv_streaming
+TIZEN3_PORT_PLAN.md
+**/.DS_Store
+**/__pycache__

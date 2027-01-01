@@ -1,70 +1,91 @@
-<p align=left>
-	<a href="https://discord.gg/zHafSd3bTw">
-		<img src="https://discordapp.com/api/guilds/1196915612522393651/widget.png?style=banner2" alt="Discord Banner 2"/> 
-	</a>
-</p>
+# Moonlight for older Samsung TVs
 
-## Moonlight-Tizen-NaCl
-GameStream client for Samsung Smart TV's running Tizen OS (3.0 to 6.0) 
+Community fork of Moonlight Tizen NaCl. I wanted the app to work on my older
+Samsung TV and my 32:9 monitor to stop showing up as a 32:9 stream on it.
 
-### Note
-As a non-developer with limited coding knowledge, I do my best to maintain the repository and address issues. If you encounter problems, please report them in the issue section. While I can't guarantee a solution, I will certainly investigate.
-This project is delivered as a POC, don't expect good performances and a fully working environement. 
+## What changed in 0.9.4
 
-I've spent a lot of time trying to make this work for older TVs, hopefully someone that is much more talented than me can improve the app ! 
+- **The TV menus work.** The old browser could load the native plugin but
+  couldn't parse several UI scripts. The build now compiles those scripts to ES5.
+- **Match TV display.** Pick it once in the resolution menu. Moonlight detects
+  the TV's display size and asks Sunshine to use it when starting or resuming a
+  stream. Fixed resolution presets are still available.
 
-### Build from source 
-- Install pepper SDK 
-- Clone the repo and `make` inside the folder. 
+## Install and pair
 
-I couldn't get the pepper SDK to generate a correct file for NaCl especially the .nmf so i provide a modified .nmf to use for samsung port.
+1. Enable Developer Mode in the TV's **Apps** screen. Enter `12345` to open
+   Developer Mode, enter the installer's PC address, and restart the TV.
+2. In [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung), install
+   `MoonlightNaCl-0.9.4-tizen3-unsigned.wgt` as a custom WGT. Apps2Samsung signs
+   it for the TV. For an upgrade, use the same Samsung certificate, enable
+   **Overwrite existing version**, and leave **Uninstall installed version first**
+   off.
+3. Open **Add Host** on the TV and enter the Sunshine PC's LAN address. When
+   Moonlight displays a PIN, open [Sunshine on the PC](https://localhost:47990),
+   select **PIN**, and enter the code. The TV's old “GFE dialog” wording refers
+   to this step.
 
-The build process generate a pnacl (.pexe) file which we need to translate to nacl (.nexe) and to arm
+## Make the stream fit the TV
 
-- `pnacl-translate -arch arm moonlight-chrome.pexe -o moonlight-chrome-arm.nexe `
+1. In Sunshine, go to **Configuration → Audio/Video → Advanced display device
+   options**.
+2. Set **Device configuration** to **Verify that the display is enabled**.
+   Set **Resolution** to **Use resolution provided by the client (default)**.
+   Enable **Config revert on disconnect** if you want the PC back at its usual
+   resolution when you disconnect. Save and apply.
+3. On the TV, choose **Match TV display** in the resolution menu before
+   starting a stream. The button shows the target, for example **TV 1920×1080**.
 
-This can then be used to package the app for samsung accordingly (see the docker file)
+Sunshine switches the Windows display when the stream starts, provided that
+display offers the requested mode. On my setup the desktop went from
+**5120×1440** to **1920×1080 at 60 fps** for the stream.
 
-### Install the app
-1. **Enable Developer Mode on Samsung Smart TV**:
-   - Navigate to `Apps` panel, enter `12345` on the remote, turn on `Developer mode`, input your PC's IP, and restart the TV.
-2. **Install and Launch Docker Image**:
-   - Install Docker Desktop — [Installation Guide](https://docs.docker.com/desktop/)
-   - Run in Windows PowerShell:
-     ```
-     docker run -it --rm ghcr.io/oneliberty/moonlight-tizen-nacl:samsung_nacl
-     ```
-3. **Install the Application**:
-   - Connect to the TV via Smart Development Bridge, replacing `YOUR_TV_IP` with your TV's IP:
-     ```
-     sdb connect YOUR_TV_IP
-     sdb devices
-     ```
-   - Install the app:
-     ```
-     tizen install -n MoonlightNaCl.wgt
-     ```
-     If you have multiple TVs connected, specify which TV to install by using this command instead:
-     ```
-     tizen install -n MoonlightNaCl.wgt -t YOUR_DEVICE_ID
-     ```
-     where `YOUR_DEVICE_ID` is the last column shown in `sdb devices`, something like `UE65NU7400`.
-   - `exit`
+If you still get the ultrawide desktop, check **Device configuration** first.
+Sunshine defaults it to disabled. If it's enabled and the mode still won't
+switch, check which resolutions Windows offers for the display Sunshine
+captures. Sunshine can also capture a separate 16:9 display or virtual display.
+If the TV reports an unexpected size, select a fixed preset.
+[Sunshine display settings for the tested version](https://docs.lizardbyte.dev/projects/sunshine/v2026.914.233613/md_docs_2configuration.html#dd_configuration_option)
 
-4. **(Optional) Disable Developer Mode**:
-   - Revisit the `Apps` panel to turn off Developer mode and restart the TV.
+## Tested setup
 
-Moonlight should now be available under `Recent Apps` on your Samsung Smart TV.
+| Component | Tested version or configuration |
+| --- | --- |
+| Moonlight Tizen NaCl fork | **0.9.4**, private WGT |
+| Samsung TV | Firmware `T-KTMAKUC-1410.1,BT-S`, Tizen 3.0 target |
+| Apps2Samsung for Windows | **3.3.3** |
+| Sunshine for Windows | **2026.914.233613** |
+| Windows host | **Windows 11 Pro**, build **26200** |
+| Host display and stream | **5120×1440** desktop, **1920×1080 at 60 fps** during streaming |
 
->[!NOTE]
-> `sdb` comes with tizen studio, so alternatively you can install tizen studio and use `sdb` to install it. 
+Clean install, PIN pairing, first stream, and automatic host resolution
+switching worked on this setup. Other TV models, 4K, and DualShock 4 forwarding
+still need testing. See the [0.9.4 release notes](docs/releases/0.9.4.md) for the
+package checksum and test details.
 
-## Contributing
-- Contributions are welcome! Fork the repo, create pull requests, or open issues. If you find the project useful, consider giving it a star!
-- Issues are welcomed, i wasn't able to test the app myself and i know there still are a lot of bugs, don't hesitate to report them. 
+## Build it locally
+
+Use the Node version in `.node-version` and Python 3.9 or newer. Put the
+original upstream `MoonlightNaCl.wgt` in `tv_streaming`. The packer checks its
+SHA-256, replaces the frontend, and keeps the original ARM NaCl payload.
+
+```powershell
+npm ci --ignore-scripts
+npm test
+python scripts/test-legacy-wgt.py
+python scripts/build-legacy-wgt.py .\tv_streaming\MoonlightNaCl.wgt
+```
+
+The unsigned package lands in `dist/`. Use `npm run build:frontend` for just
+the browser files. The [Dockerfile](Dockerfile) builds the native code from
+source and uses the same frontend build before packaging. The
+[hardware checklist](docs/tizen3-testing.md) has the fixture and release gates.
 
 ## Credits
-- Moonlight for Chrome OS is developed and maintained by [Moonlight Developers](https://github.com/moonlight-stream/moonlight-chrome)
-- Dockerfile have been readapted by [pablojrl123](https://github.com/pablojrl123/moonlight-tizen-docker)
-- Huge thanks to [Phazeee](https://github.com/MrPhaze62) for doing all the testing for this version. 
-- Thanks to [henry2fa](https://github.com/henryfa2) for the discord and more. 
+
+Thanks to [OneLiberty](https://github.com/OneLiberty/moonlight-tizen-nacl) for the
+Samsung port, the [Moonlight developers](https://github.com/moonlight-stream/moonlight-chrome)
+for the Chrome client, [pablojrl123](https://github.com/pablojrl123/moonlight-tizen-docker)
+for the Docker build work, [Phazeee](https://github.com/MrPhaze62) for upstream
+testing, and [henry2fa](https://github.com/henryfa2) for the upstream community.
+See [LICENSE](LICENSE).

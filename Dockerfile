@@ -1,4 +1,13 @@
-FROM ubuntu:22.04 as base
+FROM node:24.24.0-bookworm-slim AS frontend
+WORKDIR /source
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY babel.config.cjs index.html ./
+COPY scripts/build-frontend.mjs scripts/
+COPY static/ static/
+RUN npm run build:frontend
+
+FROM ubuntu:22.04 AS base
 
 ARG DEBIAN_FRONTEND=noninteractive
 ENV TZ=Etc/UTC
@@ -59,9 +68,11 @@ RUN cp -r moonlight-tizen-nacl/index.html \
          moonlight-tizen-nacl/icons/icon128.png \
          moonlight-tizen-nacl/*.nmf \
          build/ && \
-     cp -r moonlight-tizen-nacl/static/* build/static/ && \
      mv build/icon128.png build/icon.png && \
      mv build/*.nmf build/pnacl/Release/
+
+# Use the same verified frontend as the private WGT build.
+COPY --from=frontend --chown=moonlight /source/dist/frontend/static/ build/static/
 
 # Package and sign application
 # Effectively runs `tizen package -t wgt -- build/widget`,

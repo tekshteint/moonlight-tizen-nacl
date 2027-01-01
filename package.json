@@ -1,0 +1,19 @@
+{
+  "name": "moonlight-tizen-nacl-frontend",
+  "version": "0.0.0",
+  "private": true,
+  "engines": {
+    "node": "^24.15.0"
+  },
+  "scripts": {
+    "build:frontend": "node scripts/build-frontend.mjs",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@babel/core": "7.29.21",
+    "@babel/preset-env": "7.29.20",
+    "acorn": "8.19.2",
+    "fake-indexeddb": "6.2.9",
+    "jsdom": "31.3.0"
+  }
+}

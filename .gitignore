@@ -1,0 +1,4 @@
+/node_modules/
+/dist/
+/tv_streaming/
+__pycache__/

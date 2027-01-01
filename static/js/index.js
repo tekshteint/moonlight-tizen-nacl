@@ -4,6 +4,8 @@ var pairingCert;
 var myUniqueid = '0123456789ABCDEF'; // Use the same UID as other Moonlight clients to allow them to quit each other's games
 var api; // `api` should only be set if we're in a host-specific screen. on the initial screen it should always be null.
 var isInGame = false; // flag indicating whether the game stream started
+var tvDisplayResolution;
+var activeStreamSize;
 
 // Called by the common.js module.
 function attachListeners() {
@@ -63,6 +65,13 @@ function changeUiModeForNaClLoad() {
   $("#main-content").children().not("#listener, #naclSpinner").hide();
   $('#naclSpinnerMessage').text('Loading Moonlight plugin...');
   $('#naclSpinner').css('display', 'inline-block');
+}
+
+function showStartupError(message) {
+  console.error(message);
+  $('#naclSpinner').removeClass('mdl-progress__indeterminate');
+  $('#naclSpinner .bar').hide();
+  $('#naclSpinnerMessage').text(message);
 }
 
 function startPollingHosts() {
@@ -186,62 +195,70 @@ function updateBitrateField() {
 }
 
 function moduleDidLoad() {
-  openIndexDB(loadHTTPCertsCb);
+  if (typeof Promise !== 'function') {
+    showStartupError('This TV browser does not support the Promise API required by Moonlight.');
+    return;
+  }
+  openIndexDB(loadHTTPCertsCb, function () {
+    showStartupError('Could not open Moonlight settings storage (IndexedDB).');
+  });
 }
+
 function loadHTTPCertsCb() {
-  console.log('load the HTTP cert and unique ID if we have one.');
+  function startHttp() {
+    sendMessage('httpInit', [pairingCert.cert, pairingCert.privateKey, myUniqueid]).then(function () {
+      getData('hosts', function (previousValue) {
+        var savedHosts = previousValue.hosts || {};
+        Object.keys(savedHosts).forEach(function (hostUID) {
+          var savedHost = savedHosts[hostUID];
+          var revivedHost = new NvHTTP(savedHost.address, myUniqueid, savedHost.userEnteredAddress);
+          revivedHost.serverUid = savedHost.serverUid;
+          revivedHost.externalIP = savedHost.externalIP;
+          revivedHost.hostname = savedHost.hostname;
+          revivedHost.ppkstr = savedHost.ppkstr;
+          addHostToGrid(revivedHost);
+        });
+        restoreUiAfterNaClLoad();
+      }, function () {
+        showStartupError('Could not read Moonlight hosts from settings storage.');
+      });
+    }, function () {
+      showStartupError('Could not initialize the native HTTP client.');
+    });
+  }
+
+  function isPairingCert(cert) {
+    return cert && typeof cert.cert === 'string' && cert.cert.length > 0 &&
+        typeof cert.privateKey === 'string' && cert.privateKey.length > 0;
+  }
+
   getData('cert', function (savedCert) {
-    if (savedCert.cert != null) { // we have a saved cert
+    if (savedCert.cert != null) {
+      if (!isPairingCert(savedCert.cert)) {
+        showStartupError('The saved Moonlight pairing certificate is incomplete.');
+        return;
+      }
       pairingCert = savedCert.cert;
+      startHttp();
+      return;
     }
 
-    getData('uniqueid', function (savedUniqueid) {
-      // See comment on myUniqueid
-      /*if (savedUniqueid.uniqueid != null) { // we have a saved uniqueid
-        myUniqueid = savedUniqueid.uniqueid;
-      } else {
-        myUniqueid = uniqueid();
-        storeData('uniqueid', myUniqueid, null);
-      }*/
-
-      if (!pairingCert) { // we couldn't load a cert. Make one.
-        console.warn('%c[index.js, moduleDidLoad]', 'color: green;', 'Failed to load local cert. Generating new one');
-        sendMessage('makeCert', []).then(function (cert) {
-          storeData('cert', cert, null);
-          pairingCert = cert;
-          console.info('%c[index.js, moduleDidLoad]', 'color: green;', 'Generated new cert:', cert);
-        }, function (failedCert) {
-          console.error('%c[index.js, moduleDidLoad]', 'color: green;', 'Failed to generate new cert! Returned error was: \n', failedCert);
-        }).then(function (ret) {
-          sendMessage('httpInit', [pairingCert.cert, pairingCert.privateKey, myUniqueid]).then(function (ret) {
-            restoreUiAfterNaClLoad();
-          }, function (failedInit) {
-            console.error('%c[index.js, moduleDidLoad]', 'color: green;', 'Failed httpInit! Returned error was: ', failedInit);
-          });
-        });
-      } else {
-        sendMessage('httpInit', [pairingCert.cert, pairingCert.privateKey, myUniqueid]).then(function (ret) {
-          restoreUiAfterNaClLoad();
-        }, function (failedInit) {
-          console.error('%c[index.js, moduleDidLoad]', 'color: green;', 'Failed httpInit! Returned error was: ', failedInit);
-        });
+    sendMessage('makeCert', []).then(function (cert) {
+      if (!isPairingCert(cert)) {
+        showStartupError('The native module did not return a pairing certificate and key.');
+        return;
       }
-
-      // load previously connected hosts, which have been killed into an object, and revive them back into a class
-      getData('hosts', function (previousValue) {
-        hosts = previousValue.hosts != null ? previousValue.hosts : {};
-        for (var hostUID in hosts) { // programmatically add each new host.
-          var revivedHost = new NvHTTP(hosts[hostUID].address, myUniqueid, hosts[hostUID].userEnteredAddress);
-          revivedHost.serverUid = hosts[hostUID].serverUid;
-          revivedHost.externalIP = hosts[hostUID].externalIP;
-          revivedHost.hostname = hosts[hostUID].hostname;
-          revivedHost.ppkstr = hosts[hostUID].ppkstr;
-          addHostToGrid(revivedHost);
-        }
-        startPollingHosts();
-        console.log('%c[index.js]', 'color: green;', 'Loaded previously connected hosts');
+      storeData('cert', cert, function () {
+        pairingCert = cert;
+        startHttp();
+      }, function () {
+        showStartupError('Could not save the Moonlight pairing certificate.');
       });
+    }, function () {
+      showStartupError('Could not generate a pairing certificate.');
     });
+  }, function () {
+    showStartupError('Could not read the Moonlight pairing certificate.');
   });
 }
 
@@ -285,7 +302,6 @@ function pairTo(nvhttpHost, onSuccess, onFailure) {
       Navigation.pop();
     });
 
-    console.log('%c[index.js]', 'color: green;', 'Sending pairing request to ' + nvhttpHost.hostname + ' with PIN: ' + randomNumber);
     nvhttpHost.pair(randomNumber).then(function () {
       snackbarLog('Pairing successful');
       pairingDialog.close();
@@ -675,9 +691,13 @@ function startGame(host, appID) {
       }
 
       var frameRate = $('#selectFramerate').data('value').toString();
-      var optimize = $("#optimizeGamesSwitch").parent().hasClass('is-checked') ? 1 : 0;
-      var streamWidth = $('#selectResolution').data('value').split(':')[0];
-      var streamHeight = $('#selectResolution').data('value').split(':')[1];
+      var resolution = $('#selectResolution').data('value');
+      var matchTv = resolution === 'match-tv';
+      var optimize = matchTv || $("#optimizeGamesSwitch").parent().hasClass('is-checked');
+      var streamSize = resolveStreamResolution(resolution).split(':');
+      var streamWidth = streamSize[0];
+      var streamHeight = streamSize[1];
+      var streamMode = streamSize.join('x') + 'x' + frameRate;
       // we told the user it was in Mbps. We're dirty liars and use Kbps behind their back.
       var bitrate = parseInt($("#bitrateSlider").val()) * 1000;
       var mouse_lock_enabled = $("#mouseLockEnabledSwitch").parent().hasClass('is-checked') ? "1" : "0";
@@ -688,14 +708,15 @@ function startGame(host, appID) {
       var gamepadMask = getConnectedGamepadMask();
 
       $('#loadingMessage').text('Starting ' + appToStart.title + '...');
-      playGameMode();
+      playGameMode(streamSize);
 
       if (host.currentGame == appID) { // if user wants to launch the already-running app, then we resume it.
         return host.resumeApp(
-          rikey, rikeyid, 0x030002 // Surround channel mask << 16 | Surround channel count
+          rikey, rikeyid, 0x030002, // Surround channel mask << 16 | Surround channel count
+          matchTv ? streamMode : null
         ).then(function (launchResult) {
-          $xml = $($.parseXML(launchResult.toString()));
-          $root = $xml.find('root');
+          var $xml = $($.parseXML(launchResult.toString()));
+          var $root = $xml.find('root');
 
           if ($root.attr('status_code') != 200) {
             snackbarLog('Error ' + $root.attr('status_code') + ': ' + $root.attr('status_message'));
@@ -717,15 +738,15 @@ function startGame(host, appID) {
       var remote_audio_enabled = $("#remoteAudioEnabledSwitch").parent().hasClass('is-checked') ? 1 : 0;
 
       host.launchApp(appID,
-        streamWidth + "x" + streamHeight + "x" + frameRate,
-        optimize, // DON'T Allow GFE (0) to optimize game settings, or ALLOW (1) to optimize game settings
+        streamMode,
+        optimize ? 1 : 0,
         rikey, rikeyid,
         remote_audio_enabled, // Play audio locally too?
         0x030002, // Surround channel mask << 16 | Surround channel count
         gamepadMask
       ).then(function (launchResult) {
-        $xml = $($.parseXML(launchResult.toString()));
-        $root = $xml.find('root');
+        var $xml = $($.parseXML(launchResult.toString()));
+        var $root = $xml.find('root');
 
         var status_code = $root.attr('status_code')
         if (status_code != 200) {
@@ -755,9 +776,10 @@ function startGame(host, appID) {
   });
 }
 
-function playGameMode() {
+function playGameMode(streamSize) {
   console.log('%c[index.js, playGameMode]', 'color:green;', 'Entering play game mode');
   isInGame = true;
+  activeStreamSize = streamSize;
 
   $("#main-navigation").hide();
   $("#main-content").children().not("#listener, #loadingSpinner").hide();
@@ -774,8 +796,12 @@ function playGameMode() {
 
 // Maximize the size of the nacl module by scaling and resizing appropriately
 function fullscreenNaclModule() {
-  var streamWidth = $('#selectResolution').data('value').split(':')[0];
-  var streamHeight = $('#selectResolution').data('value').split(':')[1];
+  var module = $("#nacl_module")[0];
+  if (!isInGame || !module) {
+    return;
+  }
+  var streamWidth = activeStreamSize[0];
+  var streamHeight = activeStreamSize[1];
   var screenWidth = window.innerWidth;
   var screenHeight = window.innerHeight;
 
@@ -784,7 +810,6 @@ function fullscreenNaclModule() {
 
   var zoom = Math.min(xRatio, yRatio);
 
-  var module = $("#nacl_module")[0];
   module.width = zoom * streamWidth;
   module.height = zoom * streamHeight;
   module.style.marginTop = ((screenHeight - module.height) / 2) + "px";
@@ -852,7 +877,6 @@ function stopGame(host, callbackFunction) {
   });
 }
 
-var indexedDB = null;
 var dbVersion = 1.0;
 var db = null;
 var dbName = 'GameStreamingDB';
@@ -866,34 +890,42 @@ function createObjectStore(dataBase) {
   }
 }
 
-function openIndexDB(callback) {
+function openIndexDB(callback, onError) {
   if (db) {
-    // Database already opened
     callback();
     return;
   }
 
-  console.log('Opening IndexDB');
-
-  if (!indexedDB) {
-    indexedDB = self.indexedDB;
+  var request;
+  try {
+    var indexedDbFactory = window.indexedDB;
+    if (indexedDbFactory) {
+      request = indexedDbFactory.open(dbName, dbVersion);
+    }
+  } catch (error) {
+    console.error('Could not open IndexedDB:', error.name);
+  }
+  if (!request) {
+    onError();
+    return;
   }
 
-  // Create/open database
-  var request = indexedDB.open(dbName, dbVersion);
+  var failed = false;
+  function failOpen() {
+    if (!failed) {
+      failed = true;
+      onError();
+    }
+  }
+  request.onerror = failOpen;
+  request.onblocked = failOpen;
 
-  request.onerror = function(event) {
-    console.error('Error creating/accessing IndexedDB database', event);
-  };
-
-  request.onsuccess = function(event) {
-    console.log('Success creating/accessing IndexedDB database');
+  request.onsuccess = function() {
+    if (failed) {
+      request.result.close();
+      return;
+    }
     db = request.result;
-
-    db.onerror = function(event) {
-      console.error('Error creating/accessing IndexedDB database', event);
-    };
-
     callback();
   };
 
@@ -908,77 +940,113 @@ function callCb(key, value, callbackFunction) {
   callbackFunction(obj);
 }
 
-function getData(key, callbackFunction) {
-  var cb = function() {
+function getData(key, callbackFunction, onError) {
+  function failRead() {
+    console.error('Could not read IndexedDB key: ' + key);
+    if (onError) {
+      onError();
+    } else {
+      callCb(key, null, callbackFunction);
+    }
+  }
+
+  openIndexDB(function () {
+    var readRequest;
     try {
       var transaction = db.transaction(storeName, 'readonly');
-      var readRequest = transaction.objectStore(storeName).get(key);
-
-      // Retrieve the data that was stored
-      readRequest.onsuccess = function(event) {
-        console.log('Read data from the DB key: ' +
-                    key + ' value: '+ readRequest.result);
-        var value = null;
-        if (readRequest.result) {
-          value = JSON.parse(readRequest.result);
-        }
-
-        callCb(key, value, callbackFunction);
-      };
-
-      transaction.onerror = function(e) {
-        console.error('Error reading data at key: "' + key +
-                      '" from IndexDB: ' + e);
-        callCb(key, value, callbackFunction);
-      };
-    } catch (e) {
-      console.log('getData: caught exception while reading key:' + key);
-      console.error(e);
-
-      callCb(key, value, callbackFunction);
+      readRequest = transaction.objectStore(storeName).get(key);
+    } catch (error) {
+      failRead();
+      return;
     }
-  };
 
-  if (db) {
-    cb();
-  } else {
-    openIndexDB(cb);
+    transaction.onabort = failRead;
+    transaction.oncomplete = function () {
+      var value;
+      try {
+        value = readRequest.result ? JSON.parse(readRequest.result) : null;
+      } catch (error) {
+        failRead();
+        return;
+      }
+      callCb(key, value, callbackFunction);
+    };
+  }, failRead);
+}
+
+function storeData(key, data, callbackFunction, onError) {
+  function failWrite() {
+    console.error('Could not write IndexedDB key: ' + key);
+    if (onError) {
+      onError();
+    }
+  }
+
+  openIndexDB(function () {
+    try {
+      var transaction = db.transaction(storeName, 'readwrite');
+      transaction.objectStore(storeName).put(JSON.stringify(data), key);
+    } catch (error) {
+      failWrite();
+      return;
+    }
+    transaction.onabort = failWrite;
+    transaction.oncomplete = callbackFunction;
+  }, failWrite);
+}
+
+function usableDisplayResolution(width, height) {
+  // Video dimensions must be even and within the range of the client presets.
+  if (typeof width === 'number' && typeof height === 'number' &&
+      width >= height && width >= 640 && width <= 3840 && height >= 360 && height <= 2160 &&
+      width % 2 === 0 && height % 2 === 0) {
+    return width + ':' + height;
+  }
+  return null;
+}
+
+function resolveStreamResolution(selection) {
+  if (selection !== 'match-tv') {
+    return selection;
+  }
+  return tvDisplayResolution || usableDisplayResolution(window.screen.width, window.screen.height) || '1280:720';
+}
+
+function showTvResolution() {
+  if ($('#selectResolution').data('value') === 'match-tv') {
+    $('#selectResolution').text('TV ' + resolveStreamResolution('match-tv').replace(':', '×'));
   }
 }
 
-function storeData(key, data, callbackFunction) {
-  var cb = function () {
-    try {
-      var transaction = db.transaction(storeName, 'readwrite'); //open a transaction to the database
-      var put = transaction.objectStore(storeName).put(
-        JSON.stringify(data), key);
-
-      transaction.oncomplete = function (e) {
-        console.log('Data at key: ' + key + ' stored as: ' + JSON.stringify(data));
-        if (callbackFunction) {
-          callbackFunction();
-        }
-      };
-
-      transaction.onerror = function (e) {
-        console.error('Error storing data in IndexDB: ' + e);
-      };
-    } catch (e) {
-      console.log('storeData: caught exception while storing key:' + key);
-      console.error(e);
-    }
-  };
-
-  if (db) {
-    cb();
-  } else {
-    openIndexDB(cb);
+function detectTvResolution() {
+  var systemInfo = window.tizen && window.tizen.systeminfo;
+  if (!systemInfo || typeof systemInfo.getPropertyValue !== 'function') {
+    return;
   }
+  try {
+    systemInfo.getPropertyValue('DISPLAY', function (display) {
+      if (display) {
+        tvDisplayResolution = usableDisplayResolution(display.resolutionWidth, display.resolutionHeight);
+        showTvResolution();
+      }
+    }, function () {
+      // Continue using the browser's Screen API if this TV rejects the query.
+    });
+  } catch (error) {
+    // Some firmware throws synchronously for unsupported properties.
+    console.warn('TV display information unavailable. Using screen resolution.');
+  }
+}
+
+function setResolution(option) {
+  $('#selectResolution').text(option.text()).data('value', option.data('value'));
+  showTvResolution();
 }
 
 function saveResolution() {
-  var chosenResolution = $(this).data('value');
-  $('#selectResolution').text($(this).text()).data('value', chosenResolution);
+  var option = $(this);
+  setResolution(option);
+  var chosenResolution = option.data('value');
   storeData('resolution', chosenResolution, null);
   updateDefaultBitrate();
   Navigation.pop();
@@ -1036,35 +1104,36 @@ function saveMouseLock() {
 }
 
 function updateDefaultBitrate() {
-  var res = $('#selectResolution').data('value');
+  var res = resolveStreamResolution($('#selectResolution').data('value'));
+  var height = Number(res.split(':')[1]);
   var frameRate = $('#selectFramerate').data('value').toString();
 
   // These quality presets include video resolution like 480p, 720p, 1080p, 1440p, 2160p (4K) and video frame rate like 30 FPS and 60 FPS
-  if (res === "858:480") {
+  if (height <= 480) {
     if (frameRate === "30") { // 480p, 30 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('2');
     } else { // 480p, 60 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('4');
     }
-  } else if (res === "1280:720") {
+  } else if (height <= 720) {
     if (frameRate === "30") { // 720p, 30 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('5');
     } else { // 720p, 60 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('10');
     }
-  } else if (res === "1920:1080") {
+  } else if (height <= 1080) {
     if (frameRate === "30") { // 1080p, 30 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('10');
     } else { // 1080p, 60 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('20');
     }
-  } else if (res === "2560:1440") {
+  } else if (height <= 1440) {
     if (frameRate === "30") { // 1440p, 30 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('20');
     } else { // 1440p, 60 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('40');
     }
-  } else if (res === "3840:2160") {
+  } else if (height <= 2160) {
     if (frameRate === "30") { // 2160p (4K), 30 FPS
       $('#bitrateSlider')[0].MaterialSlider.change('40');
     } else { // 2160p (4K), 60 FPS
@@ -1107,12 +1176,13 @@ function onWindowLoad() {
   console.log('%c[index.js]', 'color: green;', 'Moonlight\'s main window loaded');
   // don't show the game selection div
   $('#gameSelection').css('display', 'none');
+  detectTvResolution();
   console.log('load stored resolution prefs');
   getData('resolution', function (previousValue) {
     if (previousValue.resolution != null) {
       $('.resolutionMenu li').each(function () {
         if ($(this).data('value') === previousValue.resolution) {
-          $('#selectResolution').text($(this).text()).data('value', previousValue.resolution);
+          setResolution($(this));
         }
       });
     }
