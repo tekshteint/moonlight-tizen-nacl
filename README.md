@@ -7,6 +7,40 @@
 ## Moonlight-Tizen-NaCl
 GameStream client for Samsung Smart TV's running Tizen OS (3.0 to 6.0) 
 
+### Tizen 3.0 compatibility candidate
+
+This community compatibility patch builds the frontend as ES5 classic scripts for
+2017 Samsung TVs running Tizen 3.0 (Chromium M47). On the reported TV, the native
+plugin loaded while the browser rejected the scripts that register the UI
+handlers. The private build reuses the installed release's ARM NaCl executable.
+TV installation, Sunshine pairing, streaming, and DualShock 4 forwarding are
+pending hardware testing. Other models in the upstream Tizen 3.0–6.0 range also
+need regression testing.
+
+Use the Node version in `.node-version`, its accompanying npm, and Python 3.9 or
+later. For a local test, provide the exact original `MoonlightNaCl.wgt` used by
+the port. In PowerShell, from the repository root:
+
+```powershell
+npm ci --ignore-scripts
+npm test
+python scripts/test-legacy-wgt.py
+python scripts/build-legacy-wgt.py .\tv_streaming\MoonlightNaCl.wgt
+```
+
+Select `dist/MoonlightNaCl-0.9.3-tizen3-unsigned.wgt` as a custom WGT in
+[Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung). The installer
+signs it locally for your TV. Version `0.9.3` is a private upgrade test for the
+original widget's `0.9.2` app identity. Use the existing Samsung certificate and
+leave the uninstall-first option off to preserve settings during an upgrade.
+
+See the [testing and release checklist](docs/tizen3-testing.md) for the original
+WGT checksum, installer options, troubleshooting, and TV acceptance steps.
+
+Run `npm run build:frontend` for the frontend alone. It writes to `dist/frontend`.
+The source Dockerfile runs the same frontend build before packaging with the
+native executable built from source.
+
 ### Note
 As a non-developer with limited coding knowledge, I do my best to maintain the repository and address issues. If you encounter problems, please report them in the issue section. While I can't guarantee a solution, I will certainly investigate.
 This project is delivered as a POC, don't expect good performances and a fully working environement. 
