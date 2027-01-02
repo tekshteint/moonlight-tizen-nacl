@@ -1,4 +1,4 @@
-# Tizen 3.0 private test and release checklist
+# Tizen 3.0 test and release checklist
 
 ## Build record
 

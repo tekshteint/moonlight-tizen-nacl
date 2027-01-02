@@ -51,7 +51,7 @@ If the TV reports an unexpected size, select a fixed preset.
 
 | Component | Tested version or configuration |
 | --- | --- |
-| Moonlight Tizen NaCl fork | **0.9.4**, private WGT |
+| Moonlight Tizen NaCl fork | **0.9.4** WGT |
 | Samsung TV | Firmware `T-KTMAKUC-1410.1,BT-S`, Tizen 3.0 target |
 | Apps2Samsung for Windows | **3.3.3** |
 | Sunshine for Windows | **2026.914.233613** |
@@ -59,8 +59,7 @@ If the TV reports an unexpected size, select a fixed preset.
 | Host display and stream | **5120×1440** desktop, **1920×1080 at 60 fps** during streaming |
 
 Clean install, PIN pairing, first stream, and automatic host resolution
-switching worked on this setup. Other TV models, 4K, and DualShock 4 forwarding
-still need testing. See the [0.9.4 release notes](docs/releases/0.9.4.md) for the
+switching worked on this setup. Other TV models and resolutions still need testing. See the [release notes](docs/releases/0.9.4.md) for the
 package checksum and test details.
 
 ## Build it locally
