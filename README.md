@@ -21,7 +21,7 @@ Samsung TV and my 32:9 monitor to stop showing up as a 32:9 stream on it.
    **Overwrite existing version**, and leave **Uninstall installed version first**
    off.
 3. Open **Add Host** on the TV and enter the Sunshine PC's LAN address. When
-   Moonlight displays a PIN, open [Sunshine on the PC](https://localhost:47990),
+   Moonlight displays a PIN, open [Sunshine on the PC](https://github.com/SunshineStream/Sunshine),
    select **PIN**, and enter the code. The TV's old “GFE dialog” wording refers
    to this step.
 
