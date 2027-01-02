@@ -80,6 +80,8 @@ The unsigned package lands in `dist/`. Use `npm run build:frontend` for just
 the browser files. The [Dockerfile](Dockerfile) builds the native code from
 source and uses the same frontend build before packaging. The
 [hardware checklist](docs/tizen3-testing.md) has the fixture and release gates.
+The [ARM build notes](docs/native-build.md) cover rebuilding the native module
+and packaging it locally without the upstream WGT.
 
 ## Credits
 
