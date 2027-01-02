@@ -16,7 +16,7 @@ Samsung TV and my 32:9 monitor to stop showing up as a 32:9 stream on it.
 1. Enable Developer Mode in the TV's **Apps** screen. Enter `12345` to open
    Developer Mode, enter the installer's PC address, and restart the TV.
 2. In [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung), install
-   `MoonlightNaCl-0.9.4-tizen3-unsigned.wgt` as a custom WGT. Apps2Samsung signs
+   `MoonlightNaCl-0.9.4-tizen3-sdk-signed.wgt` as a custom WGT. Apps2Samsung signs
    it for the TV. For an upgrade, use the same Samsung certificate, enable
    **Overwrite existing version**, and leave **Uninstall installed version first**
    off.
