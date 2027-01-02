@@ -74,9 +74,12 @@ export function buildFrontend(stage, { overlay = false } = {}) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [stage] = process.argv.slice(2);
-  assert(process.argv.length <= 3, 'Usage: node scripts/build-frontend.mjs [staging-directory]');
+  const args = process.argv.slice(2);
+  const source = args[0] === '--source';
+  assert(source ? args.length === 2 : args.length <= 1,
+    'Usage: node scripts/build-frontend.mjs [[--source] staging-directory]');
+  const stage = args[source ? 1 : 0];
   const output = stage ? resolve(stage) : join(root, 'dist/frontend');
-  buildFrontend(output, { overlay: Boolean(stage) });
+  buildFrontend(output, { overlay: Boolean(stage) && !source });
   console.log(`Verified ES5 classic scripts in ${output}`);
 }
